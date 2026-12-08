@@ -144,3 +144,21 @@ class ExportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SheetIOTests(unittest.TestCase):
+    def test_плюс_в_телефоне_убирается(self):
+        from lidogen.sheetio import strip_plus
+        self.assertEqual(strip_plus("тел. +74924422402 Елена"), "тел. 8 4924422402 Елена")
+        self.assertNotIn("+", strip_plus("+7 495 442-24-02"))
+        self.assertEqual(strip_plus(""), "")
+
+    def test_tsv_семь_колонок_и_переносы_внутри_ячейки(self):
+        from lidogen.sheetio import to_tsv
+        row = {"due": "08.12", "who": "Город\nОбл · Контакт", "task": "Позвонить",
+               "contact": "+74951112233"}
+        line = to_tsv([row]).strip("\n")
+        self.assertEqual(len(line.split("\t")), 7)
+        self.assertNotIn("\n", line)          # иначе Sheets порежет ячейку
+        self.assertIn("Город • Обл", line)
+        self.assertNotIn("+", line)

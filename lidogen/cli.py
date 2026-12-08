@@ -44,8 +44,22 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--comment", default="")
     sp.add_argument("--next", dest="next_date", help="дата следующего шага, ГГГГ-ММ-ДД")
 
+    sp = sub.add_parser("insert", help="план в формате листа «Сегодня» для вставки в Sheets")
+    sp.add_argument("file", help="JSON со строками плана")
+    sp.add_argument("--date", required=True, help="ГГГГ-ММ-ДД — для имён файлов")
+    sp.add_argument("--out", default="out")
+    sp.add_argument("--title", default="План звонков")
+    sp.add_argument("--note", default="")
+
     args = p.parse_args(argv)
     store = Store(args.store)
+
+    if args.cmd == "insert":
+        from . import sheetio
+        rows = json.loads(Path(args.file).read_text(encoding="utf-8"))
+        tsv, md = sheetio.write(rows, args.out, args.date, args.title, args.note)
+        print(f"строк: {len(rows)}\nTSV: {tsv}\nПлан: {md}")
+        return 0
 
     if args.cmd in ("plan", "day", "stats"):
         today = _today(args.date)
