@@ -162,3 +162,42 @@ class SheetIOTests(unittest.TestCase):
         self.assertNotIn("\n", line)          # иначе Sheets порежет ячейку
         self.assertIn("Город • Обл", line)
         self.assertNotIn("+", line)
+
+
+class ApplyTests(unittest.TestCase):
+    def setUp(self):
+        import json, tempfile
+        self.dir = tempfile.mkdtemp()
+        self.plan = Path(self.dir) / "plan.json"
+        self.comments = Path(self.dir) / "comments.json"
+        self.clients = Path(self.dir) / "clients.json"
+        self.plan.write_text(json.dumps({"date": "2026-12-08", "cards": [
+            {"id": "C-01", "org": "Город Владимир", "stage": "Контакт", "region": "Владимирская обл."},
+            {"id": "C-02", "org": "Город Ковров", "stage": "Контакт"},
+        ]}, ensure_ascii=False), encoding="utf-8")
+        self.comments.write_text(json.dumps({
+            "C-01": {"comment": "просил КП на 2027", "outcome": "kp", "callback": "2026-12-12"},
+        }, ensure_ascii=False), encoding="utf-8")
+
+    def test_итог_меняет_стадию_и_ставит_срок(self):
+        from lidogen.apply import apply_day
+        summary = apply_day(self.plan, self.comments, self.clients, "2026-12-08")
+        self.assertEqual(summary["applied"], ["Город Владимир"])
+        self.assertEqual(summary["skipped"], ["Город Ковров"])
+        import json
+        client = json.loads(self.clients.read_text(encoding="utf-8"))["clients"][0]
+        self.assertEqual(client["stage"], "Презентация")
+        self.assertEqual(client["next_date"], "2026-12-12")
+        self.assertEqual(client["history"][0]["label"], "КП отправлено")
+
+    def test_недозвон_не_двигает_стадию_и_переносит_на_завтра(self):
+        import json
+        from lidogen.apply import apply_day
+        self.comments.write_text(json.dumps({
+            "C-02": {"comment": "не берут", "outcome": "noanswer"},
+        }, ensure_ascii=False), encoding="utf-8")
+        apply_day(self.plan, self.comments, self.clients, "2026-12-08")
+        client = json.loads(self.clients.read_text(encoding="utf-8"))["clients"][0]
+        self.assertEqual(client["org"], "Город Ковров")
+        self.assertEqual(client["stage"], "Контакт")       # не тронута
+        self.assertEqual(client["next_date"], "2026-12-09")  # завтра

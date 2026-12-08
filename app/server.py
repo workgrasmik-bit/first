@@ -1,0 +1,105 @@
+"""Экран звонков: карточки на день + комментарий, который я уношу в карточку клиента.
+
+Только стандартная библиотека, без зависимостей. Данные:
+  data/plan-<дата>.json   — карточки дня (готовлю я)
+  data/comments.json      — то, что написал менеджер (сохраняется сразу)
+"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+APP = Path(__file__).resolve().parent
+COMMENTS = ROOT / "data" / "comments.json"
+PORT = int(os.environ.get("PORT", "8080"))
+
+
+def today_plan() -> dict:
+    """План на сегодня; если файла на сегодня нет — берём самый свежий."""
+    plans = sorted((ROOT / "data").glob("plan-*.json"), reverse=True)
+    if not plans:
+        return {"date": date.today().isoformat(), "cards": []}
+    return json.loads(plans[0].read_text(encoding="utf-8"))
+
+
+def load_comments() -> dict:
+    if COMMENTS.exists():
+        return json.loads(COMMENTS.read_text(encoding="utf-8"))
+    return {}
+
+
+def save_comments(data: dict) -> None:
+    COMMENTS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = COMMENTS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(COMMENTS)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):  # тише в консoли
+        pass
+
+    def _json(self, payload: dict, code: int = 200) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        if self.path.startswith("/api/state"):
+            plan = today_plan()
+            comments = load_comments()
+            cards = []
+            for card in plan.get("cards", []):
+                merged = dict(card)
+                merged.update(comments.get(card["id"], {}))
+                cards.append(merged)
+            self._json({"date": plan.get("date"), "cards": cards})
+            return
+
+        page = APP / "index.html"
+        body = page.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        if not self.path.startswith("/api/comment"):
+            self._json({"error": "not found"}, 404)
+            return
+        length = int(self.headers.get("Content-Length", 0))
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self._json({"error": "bad json"}, 400)
+            return
+
+        card_id = payload.get("id")
+        if not card_id:
+            self._json({"error": "no id"}, 400)
+            return
+
+        comments = load_comments()
+        current = comments.get(card_id, {})
+        for key in ("comment", "outcome", "callback"):
+            if key in payload:
+                current[key] = payload[key]
+        current["updated"] = date.today().isoformat()
+        comments[card_id] = current
+        save_comments(comments)
+        self._json({"ok": True, "card": current})
+
+
+if __name__ == "__main__":
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    print(f"Звонки на день: http://0.0.0.0:{PORT}")
+    server.serve_forever()

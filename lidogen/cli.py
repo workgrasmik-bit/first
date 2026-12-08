@@ -51,8 +51,24 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--title", default="План звонков")
     sp.add_argument("--note", default="")
 
+    sp = sub.add_parser("apply", help="итоги дня из экрана звонков → в карточки клиентов")
+    sp.add_argument("--plan", required=True)
+    sp.add_argument("--comments", default="data/comments.json")
+    sp.add_argument("--clients", default="data/clients.json")
+    sp.add_argument("--date", required=True)
+
     args = p.parse_args(argv)
     store = Store(args.store)
+
+    if args.cmd == "apply":
+        from . import apply as apply_mod
+        summary = apply_mod.apply_day(args.plan, args.comments, args.clients, args.date)
+        out = Path("out") / f"itogi-{args.date}.md"
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(apply_mod.to_markdown(summary, args.plan, args.comments), encoding="utf-8")
+        print(f"перенесено: {len(summary['applied'])}, без итога: {len(summary['skipped'])}")
+        print(f"сводка: {out}")
+        return 0
 
     if args.cmd == "insert":
         from . import sheetio
