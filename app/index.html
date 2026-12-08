@@ -43,6 +43,11 @@
   .card.done{opacity:.62}
   .row1{display:flex;gap:10px;align-items:flex-start}
   .org{font-size:17px;font-weight:650;letter-spacing:-.2px;line-height:1.3;margin:0}
+  .flag{font-size:12px;border-radius:99px;padding:3px 9px;white-space:nowrap}
+  .flag.ok{background:#e7f5ec;color:#0f7b43}
+  .flag.bad{background:#fdecea;color:#c5221f}
+  .due{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:99px;
+    padding:2px 7px;margin-left:6px;white-space:nowrap}
   .stage{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#fff;
     background:#94a3b8;border-radius:99px;padding:3px 8px;white-space:nowrap;margin-left:auto}
   .card[data-stage="Переговоры"] .stage{background:#7c3aed}
@@ -89,7 +94,8 @@
     <div class="top">
       <h1>Звонки на день</h1>
       <span class="date" id="date"></span>
-      <span class="counters" id="counters"></span>
+      <span class="counters"><span id="counters"></span>
+        <span class="flag ok" id="overdue">просрочено 0</span></span>
     </div>
     <div class="bar"><i id="progress"></i></div>
     <div class="filters">
@@ -121,6 +127,12 @@ const OUTCOMES = [
 const CALLBACK_FOR = new Set(["done", "noanswer", "postpone", "kp"]);
 let cards = [];
 let filter = "todo";
+let PLAN_DATE = "";
+const parseDue = dm => {
+  const [dd, mm] = (dm || "").split(".").map(Number);
+  const year = PLAN_DATE ? Number(PLAN_DATE.slice(0, 4)) : new Date().getFullYear();
+  return new Date(year, (mm || 1) - 1, dd || 1);
+};
 
 const esc = s => (s ?? "").toString()
   .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -143,6 +155,7 @@ function cardHTML(c){
     <div class="row1">
       <h2 class="org">${esc(c.org)}</h2>
       <span class="stage">${esc(c.stage || "")}</span>
+      ${c.later ? `<span class="due">на ${esc(c.due)}</span>` : ""}
     </div>
     <div class="region">${esc(c.region || "")}</div>
     <p class="task">${esc(c.task || "")}</p>
@@ -177,11 +190,18 @@ function render(){
     `<div class="empty">Здесь пусто — переключи фильтр</div>`;
   document.getElementById("laterList").innerHTML = later.filter(matches).map(cardHTML).join("");
 
+  const planDate = parseDue(PLAN_DATE);
+  const overdueCount = cards.filter(c => !c.outcome && parseDue(c.due) < planDate).length;
+  const flag = document.getElementById("overdue");
+  flag.textContent = `просрочено ${overdueCount}`;
+  flag.className = "flag " + (overdueCount ? "bad" : "ok");
+
   const done = today.filter(c => c.outcome).length;
   document.getElementById("counters").textContent = `${done} из ${today.length} сделано`;
   document.getElementById("progress").style.width = today.length ? (done / today.length * 100) + "%" : "0";
+  const lastDue = later.map(c => c.due).sort().pop() || "";
   document.getElementById("laterSummary").textContent =
-    `Отложенные — ${later.length} районов Костромской обл. (декабрь)`;
+    `Дальше по плану — ${later.length} звонков до ${lastDue}`;
 }
 
 function paint(card, id){
@@ -255,6 +275,7 @@ document.addEventListener("input", e => {
   const res = await fetch("/api/state");
   const data = await res.json();
   cards = data.cards || [];
+  PLAN_DATE = data.date || "";
   if (data.date){
     const d = new Date(data.date + "T00:00:00");
     document.getElementById("date").textContent = d.toLocaleDateString("ru-RU",
