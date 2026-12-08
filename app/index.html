@@ -47,6 +47,7 @@
   .card.done{opacity:.62}
   .row1{display:flex;gap:10px;align-items:flex-start}
   .org{font-size:17px;font-weight:650;letter-spacing:-.2px;line-height:1.3;margin:0}
+  .fire{font-size:14px;margin-left:6px}
   .flag{font-size:12px;border-radius:99px;padding:3px 9px;white-space:nowrap}
   .flag.ok{background:#e7f5ec;color:#0f7b43}
   .flag.bad{background:#fdecea;color:#c5221f}
@@ -163,7 +164,7 @@ function cardHTML(c){
   return `
   <article class="card ${c.outcome ? "done" : ""}" data-id="${c.id}" data-stage="${esc(c.stage)}">
     <div class="row1">
-      <h2 class="org">${esc(c.org)}</h2>
+      <h2 class="org">${esc(c.org)}${c.hot ? ' <span class="fire">🔥</span>' : ""}</h2>
       <span class="stage">${esc(c.stage || "")}</span>
       ${c.later ? `<span class="due">на ${esc(c.due)}</span>` : ""}
     </div>
