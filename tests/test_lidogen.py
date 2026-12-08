@@ -201,3 +201,36 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(client["org"], "Город Ковров")
         self.assertEqual(client["stage"], "Контакт")       # не тронута
         self.assertEqual(client["next_date"], "2026-12-09")  # завтра
+
+
+class RebuildTests(unittest.TestCase):
+    def test_id_стабилен_для_одной_организации(self):
+        from lidogen.rebuild import stable_id
+        self.assertEqual(stable_id("Город Владимир"), stable_id(" город владимир "))
+
+    def test_просрочка_переезжает_на_сегодня(self):
+        import datetime as dt, json, tempfile, pathlib
+        from lidogen import rebuild as rb
+        d = pathlib.Path(tempfile.mkdtemp())
+        rb.DATA = d
+        (d / "plan-2026-12-08.json").write_text(json.dumps({"date": "2026-12-08", "cards": [
+            {"org": "Город Владимир", "stage": "Переговоры", "due": "01.01", "weight": 5},
+            {"org": "Город Ковров", "stage": "Контакт", "due": "01.01", "weight": 1},
+        ]}, ensure_ascii=False), encoding="utf-8")
+        rb.rebuild(dt.date(2026, 12, 8))
+        plan = json.loads((d / "plan-2026-12-08.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(c["due"] == "08.12" for c in plan["cards"]))
+        # тяжёлая сделка идёт первой
+        self.assertEqual(plan["cards"][0]["org"], "Город Владимир")
+
+    def test_лимит_дня_соблюдается(self):
+        import datetime as dt, json, tempfile, pathlib
+        from lidogen import rebuild as rb
+        d = pathlib.Path(tempfile.mkdtemp())
+        rb.DATA = d
+        cards = [{"org": f"Орг {i}", "stage": "Контакт", "due": "01.01"} for i in range(20)]
+        (d / "plan-2026-12-08.json").write_text(
+            json.dumps({"date": "2026-12-08", "cards": cards}, ensure_ascii=False), encoding="utf-8")
+        rb.rebuild(dt.date(2026, 12, 8), limit=12)
+        plan = json.loads((d / "plan-2026-12-08.json").read_text(encoding="utf-8"))
+        self.assertEqual(sum(1 for c in plan["cards"] if not c.get("later")), 12)

@@ -51,6 +51,10 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--title", default="План звонков")
     sp.add_argument("--note", default="")
 
+    sp = sub.add_parser("rebuild", help="пересобрать день без просрочек")
+    sp.add_argument("--date")
+    sp.add_argument("--limit", type=int, default=12)
+
     sp = sub.add_parser("apply", help="итоги дня из экрана звонков → в карточки клиентов")
     sp.add_argument("--plan", required=True)
     sp.add_argument("--fresh", help="второй файл: новые лиды")
@@ -60,6 +64,11 @@ def main(argv: list[str] | None = None) -> int:
 
     args = p.parse_args(argv)
     store = Store(args.store)
+
+    if args.cmd == "rebuild":
+        from .rebuild import rebuild
+        print(json.dumps(rebuild(_today(args.date), args.limit), ensure_ascii=False, indent=2))
+        return 0
 
     if args.cmd == "apply":
         from . import apply as apply_mod
