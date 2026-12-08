@@ -28,6 +28,16 @@
   .tab{flex:1;text-align:center;padding:8px 12px;border-radius:9px;cursor:pointer;
     font-size:14px;font-weight:600;color:var(--muted);user-select:none}
   .tab.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(16,24,40,.10)}
+  .tableWrap{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:auto;
+    max-height:calc(100vh - 210px)}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th{position:sticky;top:0;background:#f7f8fa;text-align:left;padding:9px 10px;
+    border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;font-weight:600;color:#374151}
+  th:hover{background:#eef0f4}
+  td{padding:8px 10px;border-bottom:1px solid #f1f2f5;vertical-align:top}
+  tr:hover td{background:#fafbfc}
+  td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tt{color:var(--muted);font-size:12px}
   .chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 12px;
     font-size:13px;color:var(--muted);cursor:pointer;user-select:none}
   .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -106,12 +116,14 @@
     <div class="tabs">
       <span class="tab on" data-tab="plan" id="tabPlan">План</span>
       <span class="tab" data-tab="fresh" id="tabFresh">Новые</span>
+      <span class="tab" data-tab="table" id="tabTable">Таблица</span>
     </div>
     <div class="filters">
       <span class="chip on" data-filter="todo">Осталось</span>
       <span class="chip" data-filter="all">Все</span>
       <span class="chip" data-filter="done">Сделано</span>
       <input class="search" id="search" placeholder="Поиск по городу, организации, контакту">
+      <a class="chip" href="/api/export" download>Скачать CSV</a>
     </div>
   </div>
 </header>
@@ -136,6 +148,9 @@ const OUTCOMES = [
 const CALLBACK_FOR = new Set(["done", "noanswer", "postpone", "kp"]);
 let cards = [];
 let fresh = [];
+let rows = [];
+let sortKey = "org";
+let sortAsc = true;
 let tab = "plan";
 let filter = "todo";
 let PLAN_DATE = "";
@@ -192,7 +207,66 @@ function matches(c){
   return true;
 }
 
+async function loadTable(){
+  if (!rows.length){
+    const res = await fetch("/api/table");
+    rows = (await res.json()).rows || [];
+  }
+  renderTable();
+}
+
+function renderTable(){
+  const q = document.getElementById("search").value.trim().toLowerCase();
+  const filtered = rows.filter(r => !q || `${r.org} ${r.region} ${r.contact} ${r.comment}`.toLowerCase().includes(q));
+  filtered.sort((a, b) => {
+    const x = (a[sortKey] || "").toString().toLowerCase();
+    const y = (b[sortKey] || "").toString().toLowerCase();
+    return (x > y ? 1 : x < y ? -1 : 0) * (sortAsc ? 1 : -1);
+  });
+  const head = [
+    ["org", "Организация"], ["region", "Регион"], ["stage", "Стадия"],
+    ["phone", "Телефон"], ["due", "Срок"], ["next", "След. шаг"],
+    ["outcome", "Итог"], ["comment", "Комментарий"],
+  ].map(([k, label]) =>
+    `<th data-sort="${k}">${label}${sortKey === k ? (sortAsc ? " ↑" : " ↓") : ""}</th>`).join("");
+
+  document.getElementById("list").innerHTML = `
+    <div class="tableWrap"><table>
+      <thead><tr>${head}</tr></thead>
+      <tbody>${filtered.map(r => `
+        <tr>
+          <td><strong>${esc(r.org)}</strong><div class="tt">${esc(r.task || "")}</div></td>
+          <td class="tt">${esc(r.region)}</td>
+          <td class="tt">${esc(r.stage)}</td>
+          <td class="num">${esc(r.phone)}</td>
+          <td class="num">${esc(r.due)}</td>
+          <td class="num">${esc(r.next)}</td>
+          <td class="tt">${esc(r.outcome)}</td>
+          <td class="tt">${esc(r.comment)}</td>
+        </tr>`).join("")}
+      </tbody>
+    </table></div>`;
+
+  document.querySelectorAll("th[data-sort]").forEach(th => {
+    th.onclick = () => {
+      const key = th.dataset.sort;
+      sortAsc = sortKey === key ? !sortAsc : true;
+      sortKey = key;
+      renderTable();
+    };
+  });
+}
+
 function render(){
+  if (tab === "table"){
+    document.getElementById("later").style.display = "none";
+    document.getElementById("counters").textContent = `всего строк: ${rows.length || "…"}`;
+    document.getElementById("progress").style.width = "0";
+    setOverdue(0);
+    loadTable();
+    return;
+  }
+
   if (tab === "fresh"){
     const shown = fresh.filter(matches);
     document.getElementById("list").innerHTML =
@@ -235,8 +309,11 @@ function setOverdue(count){
 function renderTabs(){
   document.getElementById("tabPlan").textContent = `План · ${cards.filter(c => !c.later && !c.outcome).length}`;
   document.getElementById("tabFresh").textContent = `Новые · ${fresh.filter(c => !c.outcome).length}`;
+  document.getElementById("tabTable").textContent = "Таблица";
   document.getElementById("tabPlan").classList.toggle("on", tab === "plan");
   document.getElementById("tabFresh").classList.toggle("on", tab === "fresh");
+  document.getElementById("tabTable").classList.toggle("on", tab === "table");
+  if (tab !== "table") rows = [];
 }
 
 function paint(card, id){

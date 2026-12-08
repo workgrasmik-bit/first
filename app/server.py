@@ -34,6 +34,44 @@ def fresh_leads() -> dict:
     return latest("fresh-*.json")
 
 
+def load_clients() -> dict:
+    """Карточки клиентов, в которые уже перенесены итоги."""
+    path = ROOT / "data" / "clients.json"
+    if not path.exists():
+        return {}
+    clients = json.loads(path.read_text(encoding="utf-8")).get("clients", [])
+    return {c["org"].lower().strip(): c for c in clients}
+
+
+def table_rows() -> list[dict]:
+    """Плоская таблица: план + новые + уже обработанные, с итогами."""
+    comments = load_comments()
+    clients = load_clients()
+    rows = []
+    for source_name, source in (("План", today_plan()), ("Новые", fresh_leads())):
+        for card in source.get("cards", []):
+            comment = comments.get(card["id"], {})
+            client = clients.get(card["org"].lower().strip(), {})
+            history = client.get("history", [])
+            last = history[-1] if history else {}
+            rows.append({
+                "id": card["id"],
+                "list": source_name,
+                "org": card.get("org", ""),
+                "region": card.get("region", ""),
+                "stage": client.get("stage") or card.get("stage", ""),
+                "phone": card.get("phones", [""])[0] if card.get("phones") else "",
+                "contact": card.get("contact", ""),
+                "task": card.get("task", ""),
+                "due": card.get("due", ""),
+                "next": client.get("next_date", ""),
+                "outcome": comment.get("outcome", "") or last.get("label", ""),
+                "comment": comment.get("comment", "") or last.get("comment", ""),
+                "source": card.get("source") or card.get("note", ""),
+            })
+    return rows
+
+
 def load_comments() -> dict:
     if COMMENTS.exists():
         return json.loads(COMMENTS.read_text(encoding="utf-8"))
@@ -60,7 +98,30 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _csv(self, rows: list[dict]) -> None:
+        import csv
+        import io
+        buffer = io.StringIO()
+        fields = ["list", "org", "region", "stage", "phone", "contact",
+                  "task", "due", "next", "outcome", "comment", "source"]
+        writer = csv.DictWriter(buffer, fieldnames=fields, delimiter=";", extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+        body = ("\ufeff" + buffer.getvalue()).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="lidogen.csv"')
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self) -> None:
+        if self.path.startswith("/api/table"):
+            self._json({"rows": table_rows()})
+            return
+        if self.path.startswith("/api/export"):
+            self._csv(table_rows())
+            return
         if self.path.startswith("/api/state"):
             plan = today_plan()
             comments = load_comments()
