@@ -116,6 +116,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
+        if self.path.startswith("/api/log"):
+            log_path = ROOT / "out" / "autopilot.log"
+            lines = []
+            if log_path.exists():
+                lines = [l for l in log_path.read_text(encoding="utf-8").splitlines() if l.strip()][-15:]
+            self._json({"lines": lines})
+            return
         if self.path.startswith("/api/table"):
             self._json({"rows": table_rows()})
             return

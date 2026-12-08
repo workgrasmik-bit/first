@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 from pathlib import Path
 
@@ -88,12 +89,20 @@ def apply_day(plan_path: str | Path | list, comments_path: str | Path,
             callback,
             (dt.date.fromisoformat(day) + dt.timedelta(days=1)).isoformat(),
         )
+        # отпечаток: повторный прогон не должен плодить записи в истории
+        fingerprint = hashlib.sha1(
+            f"{day}|{outcome}|{text}|{callback}".encode("utf-8")).hexdigest()[:12]
+        if any(item.get("fp") == fingerprint for item in client["history"]):
+            skipped.append(card["org"])
+            continue
+
         client["history"].append({
             "date": day,
             "outcome": outcome,
             "label": LABEL.get(outcome, outcome),
             "comment": text,
             "callback": callback,
+            "fp": fingerprint,
         })
         applied.append(client["org"])
 

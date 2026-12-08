@@ -22,6 +22,7 @@
   .counters{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:13px;
     color:var(--muted);white-space:nowrap}
   .bar{height:6px;background:#e3e5ea;border-radius:99px;overflow:hidden;margin:6px 0 10px}
+  .autolog{font-size:12px;color:var(--muted);padding:0 0 10px;font-variant-numeric:tabular-nums}
   .bar>i{display:block;height:100%;width:0;background:var(--ok);transition:width .25s}
   .filters{display:flex;gap:8px;padding-bottom:12px;flex-wrap:wrap;align-items:center}
   .tabs{display:flex;gap:4px;background:#e9ebf0;padding:4px;border-radius:12px;margin:0 0 10px}
@@ -118,6 +119,7 @@
       <span class="tab" data-tab="fresh" id="tabFresh">Новые</span>
       <span class="tab" data-tab="table" id="tabTable">Таблица</span>
     </div>
+    <div class="autolog" id="autolog"></div>
     <div class="filters">
       <span class="chip on" data-filter="todo">Осталось</span>
       <span class="chip" data-filter="all">Все</span>
@@ -399,7 +401,21 @@ document.addEventListener("input", e => {
   }
   renderTabs();
   render();
+  loadLog();
 })();
+
+async function loadLog(){
+  try{
+    const res = await fetch("/api/log");
+    const {lines = []} = await res.json();
+    if (lines.length){
+      const last = lines[lines.length - 1];
+      document.getElementById("autolog").textContent = "автопилот: " + last.replace(/^\d{4}-\d{2}-\d{2} /, "");
+    } else {
+      document.getElementById("autolog").textContent = "автопилот ещё не запускался";
+    }
+  }catch(e){}
+}
 </script>
 </body>
 </html>
