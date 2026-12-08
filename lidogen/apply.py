@@ -42,16 +42,23 @@ def load(path: str | Path) -> dict:
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
 
-def apply_day(plan_path: str | Path, comments_path: str | Path,
+def apply_day(plan_path: str | Path | list, comments_path: str | Path,
               clients_path: str | Path, day: str) -> dict:
-    """Сливает итоги дня в базу клиентов. Возвращает сводку."""
-    plan = load(plan_path)
+    """Сливает итоги дня в базу клиентов. Возвращает сводку.
+
+    plan_path может быть списком: сначала карточки плана, потом новые лиды.
+    """
+    paths = plan_path if isinstance(plan_path, list) else [plan_path]
+    cards_from: list[dict] = []
+    for path in paths:
+        cards_from.extend(load(path).get("cards", []))
+    plan = {"cards": cards_from}
     comments = load(comments_path)
     clients = load(clients_path) or {"clients": []}
     by_key = {c["key"]: c for c in clients["clients"]}
 
     applied, skipped = [], []
-    for card in plan.get("cards", []):
+    for card in plan["cards"]:
         comment = comments.get(card["id"], {})
         outcome = (comment.get("outcome") or "").strip()
         text = (comment.get("comment") or "").strip()
@@ -96,8 +103,12 @@ def apply_day(plan_path: str | Path, comments_path: str | Path,
     return {"applied": applied, "skipped": skipped, "date": day}
 
 
-def to_markdown(summary: dict, plan_path: str | Path, comments_path: str | Path) -> str:
-    plan = load(plan_path)
+def to_markdown(summary: dict, plan_path: str | Path | list, comments_path: str | Path) -> str:
+    paths = plan_path if isinstance(plan_path, list) else [plan_path]
+    cards_from: list[dict] = []
+    for path in paths:
+        cards_from.extend(load(path).get("cards", []))
+    plan = {"cards": cards_from}
     comments = load(comments_path)
     lines = [f"# Итоги дня {summary['date']}", ""]
     lines.append(f"Перенесено в карточки клиентов: **{len(summary['applied'])}**; "

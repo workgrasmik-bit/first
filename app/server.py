@@ -18,12 +18,20 @@ COMMENTS = ROOT / "data" / "comments.json"
 PORT = int(os.environ.get("PORT", "8080"))
 
 
-def today_plan() -> dict:
-    """План на сегодня; если файла на сегодня нет — берём самый свежий."""
-    plans = sorted((ROOT / "data").glob("plan-*.json"), reverse=True)
-    if not plans:
+def latest(pattern: str) -> dict:
+    """Самый свежий файл по маске; если нет — пустой список."""
+    files = sorted((ROOT / "data").glob(pattern), reverse=True)
+    if not files:
         return {"date": date.today().isoformat(), "cards": []}
-    return json.loads(plans[0].read_text(encoding="utf-8"))
+    return json.loads(files[0].read_text(encoding="utf-8"))
+
+
+def today_plan() -> dict:
+    return latest("plan-*.json")
+
+
+def fresh_leads() -> dict:
+    return latest("fresh-*.json")
 
 
 def load_comments() -> dict:
@@ -61,7 +69,13 @@ class Handler(BaseHTTPRequestHandler):
                 merged = dict(card)
                 merged.update(comments.get(card["id"], {}))
                 cards.append(merged)
-            self._json({"date": plan.get("date"), "cards": cards})
+            fresh_plan = fresh_leads()
+            fresh = []
+            for card in fresh_plan.get("cards", []):
+                merged = dict(card)
+                merged.update(comments.get(card["id"], {}))
+                fresh.append(merged)
+            self._json({"date": plan.get("date"), "cards": cards, "fresh": fresh})
             return
 
         page = APP / "index.html"

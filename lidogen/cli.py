@@ -53,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sp = sub.add_parser("apply", help="итоги дня из экрана звонков → в карточки клиентов")
     sp.add_argument("--plan", required=True)
+    sp.add_argument("--fresh", help="второй файл: новые лиды")
     sp.add_argument("--comments", default="data/comments.json")
     sp.add_argument("--clients", default="data/clients.json")
     sp.add_argument("--date", required=True)
@@ -62,10 +63,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "apply":
         from . import apply as apply_mod
-        summary = apply_mod.apply_day(args.plan, args.comments, args.clients, args.date)
+        plans = [args.plan] + ([args.fresh] if args.fresh else [])
+        summary = apply_mod.apply_day(plans, args.comments, args.clients, args.date)
         out = Path("out") / f"itogi-{args.date}.md"
         out.parent.mkdir(exist_ok=True)
-        out.write_text(apply_mod.to_markdown(summary, args.plan, args.comments), encoding="utf-8")
+        out.write_text(apply_mod.to_markdown(summary, plans, args.comments), encoding="utf-8")
         print(f"перенесено: {len(summary['applied'])}, без итога: {len(summary['skipped'])}")
         print(f"сводка: {out}")
         return 0

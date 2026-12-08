@@ -24,6 +24,10 @@
   .bar{height:6px;background:#e3e5ea;border-radius:99px;overflow:hidden;margin:6px 0 10px}
   .bar>i{display:block;height:100%;width:0;background:var(--ok);transition:width .25s}
   .filters{display:flex;gap:8px;padding-bottom:12px;flex-wrap:wrap;align-items:center}
+  .tabs{display:flex;gap:4px;background:#e9ebf0;padding:4px;border-radius:12px;margin:0 0 10px}
+  .tab{flex:1;text-align:center;padding:8px 12px;border-radius:9px;cursor:pointer;
+    font-size:14px;font-weight:600;color:var(--muted);user-select:none}
+  .tab.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(16,24,40,.10)}
   .chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 12px;
     font-size:13px;color:var(--muted);cursor:pointer;user-select:none}
   .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -98,6 +102,10 @@
         <span class="flag ok" id="overdue">просрочено 0</span></span>
     </div>
     <div class="bar"><i id="progress"></i></div>
+    <div class="tabs">
+      <span class="tab on" data-tab="plan" id="tabPlan">План</span>
+      <span class="tab" data-tab="fresh" id="tabFresh">Новые</span>
+    </div>
     <div class="filters">
       <span class="chip on" data-filter="todo">Осталось</span>
       <span class="chip" data-filter="all">Все</span>
@@ -126,6 +134,8 @@ const OUTCOMES = [
 ];
 const CALLBACK_FOR = new Set(["done", "noanswer", "postpone", "kp"]);
 let cards = [];
+let fresh = [];
+let tab = "plan";
 let filter = "todo";
 let PLAN_DATE = "";
 const parseDue = dm => {
@@ -182,8 +192,21 @@ function matches(c){
 }
 
 function render(){
+  if (tab === "fresh"){
+    const shown = fresh.filter(matches);
+    document.getElementById("list").innerHTML =
+      shown.map(cardHTML).join("") || `<div class="empty">Пока пусто</div>`;
+    document.getElementById("later").style.display = "none";
+    const done = fresh.filter(c => c.outcome).length;
+    document.getElementById("counters").textContent = `${done} из ${fresh.length} обзвонено`;
+    document.getElementById("progress").style.width = fresh.length ? (done / fresh.length * 100) + "%" : "0";
+    setOverdue(0);
+    return;
+  }
+
   const today = cards.filter(c => !c.later);
   const later = cards.filter(c => c.later);
+  document.getElementById("later").style.display = "";
 
   document.getElementById("list").innerHTML =
     today.filter(matches).map(cardHTML).join("") ||
@@ -191,10 +214,7 @@ function render(){
   document.getElementById("laterList").innerHTML = later.filter(matches).map(cardHTML).join("");
 
   const planDate = parseDue(PLAN_DATE);
-  const overdueCount = cards.filter(c => !c.outcome && parseDue(c.due) < planDate).length;
-  const flag = document.getElementById("overdue");
-  flag.textContent = `просрочено ${overdueCount}`;
-  flag.className = "flag " + (overdueCount ? "bad" : "ok");
+  setOverdue(cards.filter(c => !c.outcome && parseDue(c.due) < planDate).length);
 
   const done = today.filter(c => c.outcome).length;
   document.getElementById("counters").textContent = `${done} из ${today.length} сделано`;
@@ -202,6 +222,20 @@ function render(){
   const lastDue = later.map(c => c.due).sort().pop() || "";
   document.getElementById("laterSummary").textContent =
     `Дальше по плану — ${later.length} звонков до ${lastDue}`;
+}
+
+function setOverdue(count){
+  const flag = document.getElementById("overdue");
+  flag.textContent = `просрочено ${count}`;
+  flag.className = "flag " + (count ? "bad" : "ok");
+  flag.style.display = tab === "fresh" ? "none" : "";
+}
+
+function renderTabs(){
+  document.getElementById("tabPlan").textContent = `План · ${cards.filter(c => !c.later && !c.outcome).length}`;
+  document.getElementById("tabFresh").textContent = `Новые · ${fresh.filter(c => !c.outcome).length}`;
+  document.getElementById("tabPlan").classList.toggle("on", tab === "plan");
+  document.getElementById("tabFresh").classList.toggle("on", tab === "fresh");
 }
 
 function paint(card, id){
@@ -216,7 +250,7 @@ function paint(card, id){
 }
 
 async function save(id, patch){
-  const c = cards.find(x => x.id === id);
+  const c = cards.find(x => x.id === id) || fresh.find(x => x.id === id);
   Object.assign(c, patch);
   const card = document.querySelector(`.card[data-id="${id}"]`);
   if (card){
@@ -228,11 +262,7 @@ async function save(id, patch){
     }
     paint(card, id);
   }
-  document.getElementById("counters").textContent =
-    `${cards.filter(x => !x.later && x.outcome).length} из ${cards.filter(x => !x.later).length} сделано`;
-  const today = cards.filter(x => !x.later);
-  document.getElementById("progress").style.width =
-    (today.filter(x => x.outcome).length / today.length * 100) + "%";
+  renderTabs();
   await fetch("/api/comment", {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({id, ...patch})
@@ -246,6 +276,13 @@ document.addEventListener("click", e => {
     const c = cards.find(x => x.id === card.dataset.id);
     const value = c.outcome === out.dataset.v ? "" : out.dataset.v;
     save(card.dataset.id, {outcome: value, callback: c.callback || ""});
+    return;
+  }
+  const t = e.target.closest(".tab");
+  if (t){
+    tab = t.dataset.tab;
+    renderTabs();
+    render();
     return;
   }
   const chip = e.target.closest(".chip");
@@ -275,12 +312,14 @@ document.addEventListener("input", e => {
   const res = await fetch("/api/state");
   const data = await res.json();
   cards = data.cards || [];
+  fresh = data.fresh || [];
   PLAN_DATE = data.date || "";
   if (data.date){
     const d = new Date(data.date + "T00:00:00");
     document.getElementById("date").textContent = d.toLocaleDateString("ru-RU",
       {weekday:"long", day:"numeric", month:"long"});
   }
+  renderTabs();
   render();
 })();
 </script>
